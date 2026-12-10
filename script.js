@@ -308,11 +308,13 @@
 
   const CUT_DURATION = 4; // seconds per cut
   const TOTAL_DURATION = reelCuts.length * CUT_DURATION; // 24s
+  const REEL_FRAME_INTERVAL = 1000 / 30;
   const loadedReelImages = [];
   let reelImagesInitialized = false;
   let reelPlaying = false;
   let reelElapsed = 0;
   let lastFrameTs = null;
+  let lastRenderTs = null;
   let rafId = null;
 
   function formatTime(sec) {
@@ -421,7 +423,10 @@
 
   function stepReel(ts) {
     if (!reelPlaying) return;
-    if (lastFrameTs === null) lastFrameTs = ts;
+    if (lastFrameTs === null) {
+      lastFrameTs = ts;
+      lastRenderTs = ts;
+    }
     const dt = (ts - lastFrameTs) / 1000;
     lastFrameTs = ts;
 
@@ -433,7 +438,10 @@
       return;
     }
 
-    renderReelFrame();
+    if (lastRenderTs === null || ts - lastRenderTs >= REEL_FRAME_INTERVAL) {
+      renderReelFrame();
+      lastRenderTs = ts;
+    }
     rafId = requestAnimationFrame(stepReel);
   }
 
@@ -441,6 +449,7 @@
     if (play) initializeReelImages();
     reelPlaying = play;
     lastFrameTs = null;
+    lastRenderTs = null;
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = null;
@@ -473,15 +482,23 @@
 
     if ('IntersectionObserver' in window && reelBlock) {
       const reelObserver = new IntersectionObserver((entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
+        const isVisible = entries.some((entry) => entry.isIntersecting);
+        if (isVisible) {
           initializeReelImages();
-          reelObserver.disconnect();
+        } else if (reelPlaying) {
+          setReelPlaying(false);
         }
       }, { rootMargin: '300px 0px' });
       reelObserver.observe(reelBlock);
     } else {
       initializeReelImages();
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && reelPlaying) {
+        setReelPlaying(false);
+      }
+    });
 
     if (reelPosterBtn) {
       reelPosterBtn.addEventListener('click', () => setReelPlaying(true));
